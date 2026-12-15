@@ -67,6 +67,9 @@ class ReshapeComputer : public SizeComputer {
 public:
     virtual bool onComputeSize(const MNN::Op* op, const std::vector<Tensor*>& inputs,
                                const std::vector<Tensor*>& outputs) const override {
+        if (inputs.empty() || outputs.empty()) {
+            return false;
+        }
         MNN_ASSERT(1 == inputs.size() || 2 == inputs.size());
         MNN_ASSERT(1 == outputs.size());
         auto input                = inputs[0];
@@ -80,15 +83,32 @@ public:
         if (1 == inputs.size()) {
             // Const shape
             if (OpParameter_Reshape == mainType) {
-                auto shape = op->main_as_Reshape()->dims();
-                dimSize    = shape->size();
+                auto reshapeParam = op->main_as_Reshape();
+                if (nullptr == reshapeParam || nullptr == reshapeParam->dims()) {
+                    return false;
+                }
+                auto shape = reshapeParam->dims();
+                if (shape->size() > MNN_MAX_TENSOR_DIM) {
+                    MNN_ERROR("Reshape dims %u exceed MNN_MAX_TENSOR_DIM (%d)\n", shape->size(), MNN_MAX_TENSOR_DIM);
+                    return false;
+                }
+                dimSize = static_cast<int>(shape->size());
                 for (int i = 0; i < dimSize; ++i) {
                     shapes[i] = shape->data()[i];
                 }
             } else {
                 // For old model compability
-                auto shape = op->main_as_QuantizedReshape()->dims();
-                dimSize    = shape->size();
+                auto qReshapeParam = op->main_as_QuantizedReshape();
+                if (nullptr == qReshapeParam || nullptr == qReshapeParam->dims()) {
+                    return false;
+                }
+                auto shape = qReshapeParam->dims();
+                if (shape->size() > MNN_MAX_TENSOR_DIM) {
+                    MNN_ERROR("QuantizedReshape dims %u exceed MNN_MAX_TENSOR_DIM (%d)\n", shape->size(),
+                              MNN_MAX_TENSOR_DIM);
+                    return false;
+                }
+                dimSize = static_cast<int>(shape->size());
                 for (int i = 0; i < dimSize; ++i) {
                     shapes[i] = shape->data()[i];
                 }
@@ -99,13 +119,21 @@ public:
             // For the model convert from tensorflow, the format is NHWC, otherwise NCHW
             fromTf          = TensorUtils::getDescribe(inputShape)->dimensionFormat == MNN_DATA_FORMAT_NHWC;
             dimSize         = inputShape->elementSize();
+            if (dimSize < 0 || dimSize > MNN_MAX_TENSOR_DIM) {
+                MNN_ERROR("Reshape runtime shape size %d exceeds MNN_MAX_TENSOR_DIM (%d)\n", dimSize,
+                          MNN_MAX_TENSOR_DIM);
+                return false;
+            }
+            if (dimSize > 0 && nullptr == inputShape->host<void>()) {
+                return false;
+            }
             auto dimType = MNN_DATA_FORMAT_NHWC;
-            if (OpParameter_Reshape == mainType) {
+            if (OpParameter_Reshape == mainType && nullptr != op->main_as_Reshape()) {
                 dimType = op->main_as_Reshape()->dimType();
             }
             if (inputShape->buffer().type == halide_type_of<int32_t>()) {
                 auto dim = inputShape->host<int32_t>();
-                if ((inputFormat == MNN_DATA_FORMAT_NC4HW4) && dimType == MNN_DATA_FORMAT_NHWC) {
+                if ((inputFormat == MNN_DATA_FORMAT_NC4HW4) && dimType == MNN_DATA_FORMAT_NHWC && dimSize == 4) {
                     //NCHW / NC4HW4
                     //NHWC -> NCHW
                     shapes[0] = dim[0];
@@ -119,7 +147,7 @@ public:
                 }
             } else if (inputShape->buffer().type == halide_type_of<int64_t>()) {
                 auto dim = inputShape->host<int64_t>();
-                if ((inputFormat == MNN_DATA_FORMAT_NC4HW4) && dimType == MNN_DATA_FORMAT_NHWC) {
+                if ((inputFormat == MNN_DATA_FORMAT_NC4HW4) && dimType == MNN_DATA_FORMAT_NHWC && dimSize == 4) {
                     //NCHW / NC4HW4
                     //NHWC -> NCHW
                     shapes[0] = (int)dim[0];

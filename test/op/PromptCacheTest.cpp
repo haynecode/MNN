@@ -149,7 +149,11 @@ public:
         runtimes.first[MNN_FORWARD_CPU] = runtimes.second;
         flatbuffers::FlatBufferBuilder fb;
         auto param = CreateLinearAttentionParam(fb, fb.CreateString("short_conv"), 1, 1, 8, 8);
-        fb.Finish(CreateOp(fb, OpType_LinearAttention, 0, 0, 0, OpParameter_LinearAttentionParam, param.Union()));
+        OpBuilder opBuilder(fb);
+        opBuilder.add_type(OpType_LinearAttention);
+        opBuilder.add_main_type(OpParameter_LinearAttentionParam);
+        opBuilder.add_main(param.Union());
+        fb.Finish(opBuilder.Finish());
 
         auto context = makeSequenceContext();
         Schedule::ScheduleInfo schedule{};

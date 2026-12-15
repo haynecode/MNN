@@ -42,7 +42,11 @@ void SizeComputerSuite::insert(SizeComputer* t, OpType type) {
 }
 
 SizeComputer* SizeComputerSuite::search(OpType name) {
-    auto iter = mRegistry[name];
+    const int idx = static_cast<int>(name);
+    if (idx < 0 || static_cast<size_t>(idx) >= mRegistry.size()) {
+        return nullptr;
+    }
+    auto iter = mRegistry[idx];
     if (iter == nullptr) {
         return nullptr;
     }
@@ -129,17 +133,22 @@ bool SizeComputer::computeOutputSize(const MNN::Op* op, const std::vector<Tensor
         // For Loop Op
         if (op->type() == OpType_While && op->main_type() == OpParameter_LoopParam) {
             auto loop = op->main_as_LoopParam();
-            if (loop->extraTensorInfos() == nullptr) {
+            if (nullptr == loop || loop->extraTensorInfos() == nullptr ||
+                loop->extraTensorInfos()->size() < outputs.size()) {
                 return false;
             }
-            MNN_ASSERT(loop->extraTensorInfos()->size() == outputs.size());
             for (int i=0; i<outputs.size(); ++i) {
                 auto des = loop->extraTensorInfos()->GetAs<TensorDescribe>(i);
-                MNN_ASSERT(des->blob() != nullptr);
+                if (nullptr == des || des->blob() == nullptr) {
+                    return false;
+                }
                 auto blob = des->blob();
                 TensorUtils::getDescribe(outputs[i])->dimensionFormat = blob->dataFormat();
                 outputs[i]->setType(blob->dataType());
                 if (blob->dims() != nullptr) {
+                    if (blob->dims()->size() > MNN_MAX_TENSOR_DIM) {
+                        return false;
+                    }
                     auto dims = blob->dims()->data();
                     outputs[i]->buffer().dimensions = blob->dims()->size();
                     for (int j=0; j<blob->dims()->size(); ++j) {
